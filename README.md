@@ -143,6 +143,7 @@ claude
 |---|---|
 | `claude-proxy run` | Запустить шлюз (команда по умолчанию) |
 | `claude-proxy local` | Поднять локальное звено и запустить через него `claude` |
+| `claude-proxy local --client opencode` | Запустить OpenCode через [ChatGPT или LiteLLM](docs/advanced.md#opencode-через-litellm) |
 | `claude-proxy install` | Установить и запустить systemd-сервис |
 | `claude-proxy uninstall` | Снять сервис; `--purge` — вместе с конфигурацией и состоянием |
 | `claude-proxy gen-token` | Сгенерировать токен шлюза |

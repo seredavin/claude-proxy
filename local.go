@@ -32,6 +32,7 @@ type localPlan struct {
 	upstream        string
 	refreshUpstream *url.URL
 	refreshKey      string
+	liteLLM         *launcher.LiteLLMOptions
 }
 
 func cmdLocal(args []string) error {
@@ -41,7 +42,7 @@ func cmdLocal(args []string) error {
 
 Поднимает звено без TLS на loopback, запускает выбранного клиента
 и останавливает звено по его выходу. Аргументы после -- получает клиент.
-OpenCode использует нативный Responses API на маршруте ChatGPT.
+OpenCode использует Responses API на маршруте ChatGPT или Chat Completions с --litellm-model.
 
 Для внешнего звена задайте --upstream и --upstream-key либо
 --upstream-routes и --upstream-route-keys для метки первого токена.
@@ -59,6 +60,7 @@ OpenCode использует нативный Responses API на маршрут
 	client := fs.String("client", "claude", "клиент локального звена: claude или opencode")
 	claude := fs.String("claude", "claude", "исполняемый файл claude")
 	opencode := fs.String("opencode", "opencode", "исполняемый файл opencode")
+	bindLocalLiteLLM(fs)
 	fs.String("upstream-chatgpt", "", "внешний шлюз использует ChatGPT для выбранного пропуска (true/false)")
 	fs.String("upstream-chatgpt-profile", "", "локальный профиль ChatGPT для обновления через внешний шлюз")
 	logFile := fs.String("log-file", localLogFile(), "лог звена; в терминал он не пишется")
@@ -117,12 +119,16 @@ OpenCode использует нативный Responses API на маршрут
 		ClaudePath:   plan.claudePath,
 		ClaudeArgs:   fs.Args(),
 		OpenCode:     *client == "opencode",
+		LiteLLM:      plan.liteLLM,
 		Stdin:        os.Stdin,
 		Stdout:       os.Stdout,
 		Stderr:       os.Stderr,
 		Environ:      os.Environ(),
 		Ready: func(baseURL string) {
 			fmt.Fprintf(os.Stderr, "локальное звено %s → %s, лог: %s\n", baseURL, plan.upstream, *logFile)
+			if plan.liteLLM != nil && plan.cfg.Upstream.Scheme == "http" {
+				fmt.Fprintln(os.Stderr, "Внимание: LiteLLM подключён по HTTP; запросы и API-ключи идут без TLS.")
+			}
 		},
 	})
 	closeLog()
@@ -156,6 +162,10 @@ func planLocal(raw *config.Raw, fs *flag.FlagSet, getenv config.Getenv, claude s
 	if raw.TLS != string(config.TLSNone) {
 		return nil, fmt.Errorf("команда local работает только без TLS (--tls none), задано %q", raw.TLS)
 	}
+	liteLLM, err := planLocalLiteLLM(raw, fs, getenv, explicit)
+	if err != nil {
+		return nil, err
+	}
 
 	// Пропуск одноразовый: живёт в памяти и в окружении claude.
 	if raw.Tokens == "" {
@@ -167,12 +177,20 @@ func planLocal(raw *config.Raw, fs *flag.FlagSet, getenv config.Getenv, claude s
 		return nil, err
 	}
 
-	plan := &localPlan{cfg: cfg, upstream: cfg.Upstream.String()}
+	plan := &localPlan{cfg: cfg, upstream: cfg.Upstream.String(), liteLLM: liteLLM}
 	first, ok := cfg.Tokens.First()
 	if !ok {
 		return nil, errors.New("набор токенов звена пуст — конфигурация не должна была пройти проверку")
 	}
 	plan.token = first.Value
+	if liteLLM != nil {
+		path, err := lookPath(claude)
+		if err != nil {
+			return nil, fmt.Errorf("не найден %s (задайте путь флагом --opencode): %w", claude, err)
+		}
+		plan.claudePath = path
+		return plan, nil
+	}
 	openAI := cfg.OpenAIFor(first.Label)
 	chainValue := getenv("CLAUDE_PROXY_UPSTREAM_CHATGPT")
 	if chainValue == "" && fs.Lookup("upstream-chatgpt") != nil {

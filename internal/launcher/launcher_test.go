@@ -32,6 +32,8 @@ func TestMain(m *testing.M) {
 	}
 	out := os.Getenv("HELPER_OUT")
 	switch mode {
+	case "litellm":
+		os.Exit(requestLiteLLM(out))
 	case "env":
 		// Окружение и аргументы — как их видит ребёнок.
 		body := strings.Join(os.Environ(), "\n") + "\nARGS=" + strings.Join(os.Args[1:], " ") + "\n"

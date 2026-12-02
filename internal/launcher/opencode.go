@@ -11,6 +11,41 @@ import (
 	"github.com/seredavin/claude-proxy/internal/config"
 )
 
+// LiteLLMOptions описывает один заранее известный маршрут Chat Completions.
+type LiteLLMOptions struct {
+	Model       string
+	APIKey      string
+	UpstreamKey string
+}
+
+func liteLLMEnviron(base []string, opts LiteLLMOptions, baseURL, token string) ([]string, error) {
+	const provider = "claude-proxy-litellm"
+	const model = "coder"
+	const apiKeyEnv = "LITELLM_API_KEY"
+	const upstreamKeyEnv = "CORP_LLM_API_KEY"
+	content, err := json.Marshal(map[string]any{
+		"model": provider + "/" + model,
+		"providers": map[string]any{provider: map[string]any{
+			"name":    "LiteLLM (Claude Proxy)",
+			"package": "@opencode/ai/providers/openai-compatible",
+			"settings": map[string]any{
+				"baseURL": baseURL + "/v1", "apiKey": "{env:" + apiKeyEnv + "}", "encoding": "none",
+			},
+			"headers": map[string]string{
+				"X-Gateway-Key": token,
+				"x-api-key":     "{env:" + upstreamKeyEnv + "}",
+			},
+			"models": map[string]any{model: map[string]any{
+				"name": opts.Model, "modelID": opts.Model, "capabilities": map[string]bool{"tools": true},
+			}},
+		}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return openCodeEnv(base, content, apiKeyEnv+"="+opts.APIKey, upstreamKeyEnv+"="+opts.UpstreamKey), nil
+}
+
 func openCodeEnviron(ctx context.Context, base []string, cfg *config.Config, baseURL, token string) ([]string, error) {
 	first, _ := cfg.Tokens.First()
 	var models []config.OpenAIModel
@@ -57,14 +92,24 @@ func openCodeEnviron(ctx context.Context, base []string, cfg *config.Config, bas
 		return nil, err
 	}
 
-	const key = "OPENCODE_CONFIG_CONTENT="
-	env := make([]string, 0, len(base)+1)
+	return openCodeEnv(base, content), nil
+}
+
+func openCodeEnv(base []string, content []byte, extra ...string) []string {
+	const key = "OPENCODE_CONFIG_CONTENT"
+	replace := map[string]bool{key: true}
+	for _, kv := range extra {
+		name, _, _ := strings.Cut(kv, "=")
+		replace[name] = true
+	}
+	env := make([]string, 0, len(base)+len(extra)+1)
 	for _, value := range base {
-		if !strings.HasPrefix(value, key) {
+		name, _, _ := strings.Cut(value, "=")
+		if !replace[name] {
 			env = append(env, value)
 		}
 	}
-	return append(env, key+string(content)), nil
+	return append(append(env, extra...), key+"="+string(content))
 }
 
 func discoverOpenCodeModels(ctx context.Context, baseURL, token string) ([]config.OpenAIModel, error) {
