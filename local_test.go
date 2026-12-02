@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"flag"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +16,8 @@ func planFrom(t *testing.T, args []string, env map[string]string, found bool) (*
 	t.Helper()
 	fs := flag.NewFlagSet("local", flag.ContinueOnError)
 	raw := config.Bind(fs)
+	client := fs.String("client", "claude", "")
+	bindLocalLiteLLM(fs)
 	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +28,58 @@ func planFrom(t *testing.T, args []string, env map[string]string, found bool) (*
 		}
 		return "/usr/local/bin/" + name, nil
 	}
-	return planLocal(raw, fs, getenv, "claude", lookPath)
+	return planLocal(raw, fs, getenv, *client, lookPath)
+}
+
+func TestPlanLocalLiteLLM(t *testing.T) {
+	rules := filepath.Join(t.TempDir(), "mask.rules")
+	if err := os.WriteFile(rules, []byte("host *.corp.local\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := map[string]string{
+		"CLAUDE_PROXY_LITELLM_MODEL": "team/coder",
+		"CLAUDE_PROXY_UPSTREAM":      "http://llm.example/gateway/v1/",
+		"CLAUDE_PROXY_MASK_RULES":    rules,
+		"LITELLM_API_KEY":            "gateway-test-key",
+		"CORP_LLM_API_KEY":           "provider-test-key",
+	}
+	for _, tc := range []struct {
+		name, key, value, want string
+		args                   []string
+	}{
+		{name: "HTTP без разрешения", want: "явного разрешения"},
+		{name: "HTTP из файла", key: "CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM", value: "true"},
+		{name: "HTTP из флага", args: []string{"--allow-http-upstream"}},
+		{name: "флаг важнее файла", args: []string{"--allow-http-upstream=false"}, key: "CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM", value: "true", want: "явного разрешения"},
+		{name: "нет ключа", args: []string{"--allow-http-upstream"}, key: "CORP_LLM_API_KEY", want: "CORP_LLM_API_KEY"},
+		{name: "нет правил", key: "CLAUDE_PROXY_MASK_RULES", want: "--mask-rules"},
+		{name: "fail open", key: "CLAUDE_PROXY_MASK_ON_ERROR", value: "open", want: "closed"},
+		{name: "маршрут ChatGPT", key: "CLAUDE_PROXY_OPENAI_UPSTREAM", value: "profile:model", want: "без маршрутов ChatGPT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := make(map[string]string, len(base)+1)
+			for k, v := range base {
+				env[k] = v
+			}
+			if tc.key != "" {
+				env[tc.key] = tc.value
+			}
+			plan, err := planFrom(t, append([]string{"--client", "opencode"}, tc.args...), env, true)
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("ожидалась ошибка %q, получено %v", tc.want, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.cfg.Upstream.String() != "http://llm.example/gateway" || plan.cfg.Mask == nil || plan.liteLLM.Model != "team/coder" ||
+				plan.token == "" || plan.liteLLM.APIKey != base["LITELLM_API_KEY"] || plan.liteLLM.UpstreamKey != base["CORP_LLM_API_KEY"] {
+				t.Fatal("неверная конфигурация LiteLLM")
+			}
+		})
+	}
 }
 
 func TestPlanLocalОтказы(t *testing.T) {

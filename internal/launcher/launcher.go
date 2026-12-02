@@ -43,8 +43,9 @@ type Options struct {
 	ClaudePath string
 	// ClaudeArgs — его аргументы как есть.
 	ClaudeArgs []string
-	// OpenCode выбирает провайдер Responses в окружении дочернего процесса.
+	// OpenCode выбирает провайдер в окружении дочернего процесса.
 	OpenCode bool
+	LiteLLM  *LiteLLMOptions
 
 	// Потоки для claude: терминал наследуется.
 	Stdin  io.Reader
@@ -101,7 +102,11 @@ func Run(ctx context.Context, o Options) (int, error) {
 	if o.OpenCode {
 		args = append([]string{"--standalone"}, args...)
 		var err error
-		env, err = openCodeEnviron(ctx, o.Environ, o.Config, baseURL, o.Token)
+		if o.LiteLLM != nil {
+			env, err = liteLLMEnviron(o.Environ, *o.LiteLLM, baseURL, o.Token)
+		} else {
+			env, err = openCodeEnviron(ctx, o.Environ, o.Config, baseURL, o.Token)
+		}
 		if err != nil {
 			stopGateway()
 			<-gwDone

@@ -153,6 +153,8 @@ type Raw struct {
 	MaskKeyFile string
 	MaskTags    string
 	TraceDir    string
+	// AllowHTTPUpstream задаётся только лаунчером LiteLLM, не общими флагами run/install.
+	AllowHTTPUpstream bool
 }
 
 // Getenv — источник переменных окружения. Параметризован ради тестов.
@@ -400,7 +402,8 @@ func Resolve(r Raw) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("некорректный upstream %q: %w", r.Upstream, err)
 	}
-	if upstream.Scheme != "https" || upstream.Host == "" {
+	if upstream.Hostname() == "" || (upstream.Scheme != "https" &&
+		!(r.AllowHTTPUpstream && c.TLS == TLSNone && upstream.Scheme == "http")) {
 		return nil, fmt.Errorf("upstream должен быть https://host, получено %q", r.Upstream)
 	}
 	c.Upstream = upstream

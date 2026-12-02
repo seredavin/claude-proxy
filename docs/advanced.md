@@ -428,6 +428,42 @@ claude-proxy local --env-file openai.env --client opencode -- run "Объясн�
 зависит от модели и аккаунта.
 [Ограничения Responses API по подписке ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
+#### OpenCode через LiteLLM
+
+Если LiteLLM предоставляет OpenAI-совместимый `POST /v1/chat/completions`,
+создайте `~/.config/claude-proxy/litellm.env` с правами `0600`:
+
+```dotenv
+CLAUDE_PROXY_UPSTREAM=http://litellm.example:4000
+CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM=true
+CLAUDE_PROXY_LITELLM_MODEL=team/coder
+CLAUDE_PROXY_MASK_RULES=/absolute/path/to/mask.rules
+LITELLM_API_KEY=<ключ LiteLLM>
+CORP_LLM_API_KEY=<ключ конечного провайдера>
+```
+
+Укажите фактический псевдоним модели в LiteLLM. У базового URL можно
+оставить конечное `/v1`: лаунчер не добавит его повторно. Запуск из проекта:
+
+```bash
+claude-proxy local --client opencode --env-file ~/.config/claude-proxy/litellm.env
+```
+
+Вместо переменных `CLAUDE_PROXY_LITELLM_MODEL` и
+`CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM` можно использовать `--litellm-model` и
+`--allow-http-upstream`. Для HTTPS разрешение HTTP не нужно. Эта опция
+недоступна для `run`, обычных цепочек и маршрутов ChatGPT. По HTTP ключи и
+тела запросов передаются без TLS; используйте защищённый сетевой путь.
+
+Лаунчер сам поднимает звено на loopback, создаёт одноразовый токен (если
+`CLAUDE_PROXY_TOKENS` не задан), передаёт провайдер и модель в OpenCode V2
+и останавливает звено по выходу клиента. Не нужно менять `opencode.jsonc`
+или загружать env-файл через `source`. Правила маскирования обязательны;
+при ошибке маскирования запрос не уйдёт дальше. Заголовки не маскируются:
+LiteLLM получает свой ключ как `Authorization: Bearer …` и ключ модели как
+`x-api-key`. Для второго ключа на LiteLLM должна быть настроена
+[пересылка заголовков авторизации провайдера](https://docs.litellm.ai/docs/proxy/forward_client_headers#forward-llm-provider-authentication-headers).
+
 #### OpenAI на удалённом шлюзе
 
 На сервере добавьте отдельный токен и маршрут OpenAI в
