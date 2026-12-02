@@ -40,6 +40,9 @@ func requestLiteLLM(out string) int {
 		if p.Package != "@opencode/ai/providers/openai-compatible" || p.Models[model]["modelID"] != "team/coder" {
 			return fmt.Errorf("неверные настройки провайдера LiteLLM")
 		}
+		if model != "coder" && (model != "team/coder" || len(p.Models) != 2 || p.Models["other-model"]["modelID"] != "other-model") {
+			return fmt.Errorf("неверный каталог моделей LiteLLM")
+		}
 		resolve := func(s string) string {
 			if strings.HasPrefix(s, "{env:") && strings.HasSuffix(s, "}") {
 				return os.Getenv(s[5 : len(s)-1])
@@ -76,7 +79,28 @@ func requestLiteLLM(out string) int {
 }
 
 func TestRunOpenCodeLiteLLMOverHTTP(t *testing.T) {
+	for _, model := range []string{"team/coder", ""} {
+		name := "каталог"
+		if model != "" {
+			name = "явная модель"
+		}
+		t.Run(name, func(t *testing.T) { testRunOpenCodeLiteLLMOverHTTP(t, model) })
+	}
+}
+
+func testRunOpenCodeLiteLLMOverHTTP(t *testing.T, model string) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gateway/v1/models" {
+			if model != "" || r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer lite-key" ||
+				r.Header.Get("x-api-key") != "" || r.Header.Get("X-Gateway-Key") != "" {
+				t.Error("неверный запрос каталога LiteLLM")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":[{"id":""},{"id":"team/coder"},{"id":"team/coder"},{"id":"{file:secret}"},{"id":"other-model"}]}`)
+			return
+		}
 		if r.URL.Path != "/gateway/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer lite-key" ||
 			r.Header.Get("x-api-key") != "provider-key" || r.Header.Get("X-Gateway-Key") != "" {
 			t.Error("неверный запрос к LiteLLM: проверьте маршрут и два ключа")
@@ -113,7 +137,7 @@ func TestRunOpenCodeLiteLLMOverHTTP(t *testing.T) {
 	out := filepath.Join(dir, "result")
 	code, err := Run(context.Background(), Options{
 		Config: cfg, Logger: discardLogger(), Token: "local-token", OpenCode: true,
-		LiteLLM:    &LiteLLMOptions{Model: "team/coder", APIKey: "lite-key", UpstreamKey: "provider-key"},
+		LiteLLM:    &LiteLLMOptions{Model: model, APIKey: "lite-key", UpstreamKey: "provider-key"},
 		ClaudePath: os.Args[0], ClaudeArgs: []string{"run", "hello"},
 		Environ: helperEnv("litellm", out, "OPENCODE_CONFIG_CONTENT=stale", "LITELLM_API_KEY=stale", "CORP_LLM_API_KEY=stale"),
 	})
@@ -122,5 +146,28 @@ func TestRunOpenCodeLiteLLMOverHTTP(t *testing.T) {
 	}
 	if result := waitFile(t, out); code != 0 || result != "ok" {
 		t.Fatalf("Run: код %d, результат %q", code, result)
+	}
+}
+
+func TestLiteLLMCatalogErrors(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusFound, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/models" {
+					t.Error("запрос каталога не должен следовать редиректу")
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("Location", "/redirect")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, `{"data":[]}`)
+			}))
+			defer upstream.Close()
+			_, err := liteLLMEnviron(context.Background(), nil, LiteLLMOptions{APIKey: "lite-key"}, upstream.URL, "local-token")
+			if err == nil || !strings.Contains(err.Error(), "--litellm-model") ||
+				(status != http.StatusOK && !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", status))) {
+				t.Fatalf("неверная диагностика: %v", err)
+			}
+		})
 	}
 }

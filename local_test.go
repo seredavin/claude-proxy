@@ -50,6 +50,7 @@ func TestPlanLocalLiteLLM(t *testing.T) {
 		{name: "HTTP без разрешения", want: "явного разрешения"},
 		{name: "HTTP из файла", key: "CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM", value: "true"},
 		{name: "HTTP из флага", args: []string{"--allow-http-upstream"}},
+		{name: "каталог по флагу", args: []string{"--litellm", "--allow-http-upstream"}, key: "CLAUDE_PROXY_LITELLM_MODEL"},
 		{name: "флаг важнее файла", args: []string{"--allow-http-upstream=false"}, key: "CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM", value: "true", want: "явного разрешения"},
 		{name: "нет ключа", args: []string{"--allow-http-upstream"}, key: "CORP_LLM_API_KEY", want: "CORP_LLM_API_KEY"},
 		{name: "нет правил", key: "CLAUDE_PROXY_MASK_RULES", want: "--mask-rules"},
@@ -74,7 +75,7 @@ func TestPlanLocalLiteLLM(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if plan.cfg.Upstream.String() != "http://llm.example/gateway" || plan.cfg.Mask == nil || plan.liteLLM.Model != "team/coder" ||
+			if plan.cfg.Upstream.String() != "http://llm.example/gateway" || plan.cfg.Mask == nil || plan.liteLLM.Model != env["CLAUDE_PROXY_LITELLM_MODEL"] ||
 				plan.token == "" || plan.liteLLM.APIKey != base["LITELLM_API_KEY"] || plan.liteLLM.UpstreamKey != base["CORP_LLM_API_KEY"] {
 				t.Fatal("неверная конфигурация LiteLLM")
 			}

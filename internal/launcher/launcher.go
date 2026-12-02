@@ -103,7 +103,7 @@ func Run(ctx context.Context, o Options) (int, error) {
 		args = append([]string{"--standalone"}, args...)
 		var err error
 		if o.LiteLLM != nil {
-			env, err = liteLLMEnviron(o.Environ, *o.LiteLLM, baseURL, o.Token)
+			env, err = liteLLMEnviron(ctx, o.Environ, *o.LiteLLM, baseURL, o.Token)
 		} else {
 			env, err = openCodeEnviron(ctx, o.Environ, o.Config, baseURL, o.Token)
 		}

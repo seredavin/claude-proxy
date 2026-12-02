@@ -436,21 +436,21 @@ claude-proxy local --env-file openai.env --client opencode -- run "Объясн�
 ```dotenv
 CLAUDE_PROXY_UPSTREAM=http://litellm.example:4000
 CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM=true
-CLAUDE_PROXY_LITELLM_MODEL=team/coder
+CLAUDE_PROXY_LITELLM=true
 CLAUDE_PROXY_MASK_RULES=/absolute/path/to/mask.rules
 LITELLM_API_KEY=<ключ LiteLLM>
 CORP_LLM_API_KEY=<ключ конечного провайдера>
 ```
 
-Укажите фактический псевдоним модели в LiteLLM. У базового URL можно
-оставить конечное `/v1`: лаунчер не добавит его повторно. Запуск из проекта:
+У базового URL можно оставить конечное `/v1`: лаунчер не добавит его
+повторно. Запуск из проекта:
 
 ```bash
 claude-proxy local --client opencode --env-file ~/.config/claude-proxy/litellm.env
 ```
 
-Вместо переменных `CLAUDE_PROXY_LITELLM_MODEL` и
-`CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM` можно использовать `--litellm-model` и
+Вместо переменных `CLAUDE_PROXY_LITELLM` и
+`CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM` можно использовать `--litellm` и
 `--allow-http-upstream`. Для HTTPS разрешение HTTP не нужно. Эта опция
 недоступна для `run`, обычных цепочек и маршрутов ChatGPT. По HTTP ключи и
 тела запросов передаются без TLS; используйте защищённый сетевой путь.
@@ -463,6 +463,12 @@ claude-proxy local --client opencode --env-file ~/.config/claude-proxy/litellm.e
 LiteLLM получает свой ключ как `Authorization: Bearer …` и ключ модели как
 `x-api-key`. Для второго ключа на LiteLLM должна быть настроена
 [пересылка заголовков авторизации провайдера](https://docs.litellm.ai/docs/proxy/forward_client_headers#forward-llm-provider-authentication-headers).
+
+Без явной модели лаунчер при старте загружает `/v1/models` с ключом
+LiteLLM, выбирает первую пригодную модель и добавляет остальные в `/models`
+OpenCode. Если каталог недоступен, пуст или нужна конкретная модель, задайте
+`CLAUDE_PROXY_LITELLM_MODEL=team/coder` или `--litellm-model team/coder`.
+Явная модель включает режим LiteLLM и пропускает запрос каталога.
 
 #### OpenAI на удалённом шлюзе
 
