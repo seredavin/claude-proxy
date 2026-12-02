@@ -263,7 +263,7 @@ Anthropic команда `local` SHALL требовать пропуск для 
 
 ### Requirement: Локальный запуск OpenCode с LiteLLM
 
-При выборе `--client opencode` и модели LiteLLM через `--litellm-model` или `CLAUDE_PROXY_LITELLM_MODEL` команда SHALL запускать OpenCode V2 с провайдером Chat Completions на фактическом адресе локального звена и останавливать звено при выходе клиента. Команда SHALL использовать обычный режим `oauth` без цепочки шлюзов или маршрутов ChatGPT, требовать правила маскирования с политикой `closed` и принимать ключи из `LITELLM_API_KEY` и `CORP_LLM_API_KEY`. HTTP SHALL требовать `--allow-http-upstream` или `CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM=true`.
+При выборе `--client opencode` и режима `--litellm`, `CLAUDE_PROXY_LITELLM=true` или явной модели LiteLLM команда SHALL запускать OpenCode V2 с провайдером Chat Completions на фактическом адресе локального звена и останавливать звено при выходе клиента. Команда SHALL использовать режим `oauth` без цепочки шлюзов и маршрутов ChatGPT, требовать правила маскирования с политикой `closed` и принимать ключи из `LITELLM_API_KEY` и `CORP_LLM_API_KEY`. HTTP SHALL требовать `--allow-http-upstream` или `CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM=true`.
 
 #### Scenario: Разделение ключей и маскирование
 
@@ -274,7 +274,23 @@ Anthropic команда `local` SHALL требовать пропуск для 
 #### Scenario: Префикс пути к LiteLLM
 
 - **WHEN** адрес LiteLLM заканчивается на `/gateway/v1`
-- **THEN** запрос Chat Completions уходит на `/gateway/v1/chat/completions` без дублирования `/v1`
+- **THEN** запросы направляются на `/gateway/v1/models` и `/gateway/v1/chat/completions` без дублирования `/v1`
+
+#### Scenario: Обнаружение моделей
+
+- **WHEN** выбран LiteLLM, но модель не указана явно
+- **THEN** лаунчер запрашивает `/v1/models` через локальное звено с ключом LiteLLM, без ключа конечной модели
+- **AND** OpenCode получает найденные модели и выбирает первую пригодную модель из ответа
+
+#### Scenario: Явная модель не требует каталога
+
+- **WHEN** модель задана флагом `--litellm-model` или переменной `CLAUDE_PROXY_LITELLM_MODEL`
+- **THEN** она передаётся в OpenCode без запроса `/v1/models`, даже без отдельного включения режима
+
+#### Scenario: Каталог недоступен или пуст
+
+- **WHEN** запрос каталога не удался или не вернул пригодных моделей
+- **THEN** OpenCode не запускается, звено останавливается, а сообщение предлагает указать модель вручную
 
 #### Scenario: Запрещённая или неполная конфигурация
 

@@ -12,6 +12,7 @@ import (
 )
 
 func bindLocalLiteLLM(fs *flag.FlagSet) {
+	fs.Bool("litellm", false, "запустить OpenCode через LiteLLM (CLAUDE_PROXY_LITELLM)")
 	fs.String("litellm-model", "", "псевдоним модели LiteLLM для --client opencode (CLAUDE_PROXY_LITELLM_MODEL)")
 	fs.Bool("allow-http-upstream", false, "разрешить HTTP до LiteLLM без шифрования (CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM)")
 }
@@ -24,6 +25,14 @@ func planLocalLiteLLM(raw *config.Raw, fs *flag.FlagSet, getenv config.Getenv, e
 		return strings.TrimSpace(getenv(key))
 	}
 	model := value("litellm-model", "CLAUDE_PROXY_LITELLM_MODEL")
+	enabled := false
+	if v := value("litellm", "CLAUDE_PROXY_LITELLM"); v != "" {
+		var err error
+		enabled, err = strconv.ParseBool(v)
+		if err != nil {
+			return nil, errors.New("CLAUDE_PROXY_LITELLM: ожидается true или false")
+		}
+	}
 	allowHTTP := false
 	if v := value("allow-http-upstream", "CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM"); v != "" {
 		var err error
@@ -32,14 +41,14 @@ func planLocalLiteLLM(raw *config.Raw, fs *flag.FlagSet, getenv config.Getenv, e
 			return nil, errors.New("CLAUDE_PROXY_ALLOW_HTTP_UPSTREAM: ожидается true или false")
 		}
 	}
-	if model == "" {
+	if !enabled && model == "" {
 		if allowHTTP {
-			return nil, errors.New("--allow-http-upstream требует --litellm-model")
+			return nil, errors.New("--allow-http-upstream требует --litellm или --litellm-model")
 		}
 		return nil, nil
 	}
 	if client := fs.Lookup("client"); client == nil || client.Value.String() != "opencode" {
-		return nil, errors.New("--litellm-model требует --client opencode")
+		return nil, errors.New("режим LiteLLM требует --client opencode")
 	}
 	if raw.Mode != string(config.ModeOAuth) || raw.UpstreamKey != "" || raw.UpstreamRoutes != "" || raw.UpstreamRouteKeys != "" ||
 		raw.OpenAIUpstream != "" || raw.OpenAIRoutes != "" ||

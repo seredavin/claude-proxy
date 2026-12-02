@@ -42,7 +42,7 @@ func cmdLocal(args []string) error {
 
 Поднимает звено без TLS на loopback, запускает выбранного клиента
 и останавливает звено по его выходу. Аргументы после -- получает клиент.
-OpenCode использует Responses API на маршруте ChatGPT или Chat Completions с --litellm-model.
+OpenCode использует Responses API на маршруте ChatGPT или Chat Completions с --litellm.
 
 Для внешнего звена задайте --upstream и --upstream-key либо
 --upstream-routes и --upstream-route-keys для метки первого токена.
