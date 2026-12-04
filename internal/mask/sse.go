@@ -41,6 +41,7 @@ type Stream struct {
 	out           bytes.Buffer
 	held          map[int64]*heldBlock
 	responsesHeld map[responseDeltaKey]map[string]any
+	chatHeld      map[int64]*chatTail
 	// done — источник исчерпан (err — чем именно; io.EOF при штатном конце).
 	done bool
 	err  error
@@ -107,6 +108,7 @@ func (st *Stream) nextEvent() {
 			}
 			st.flushAll()
 			st.flushResponseDeltas()
+			st.flushChatDeltas()
 			st.done = true
 			st.err = err
 			return
@@ -133,6 +135,11 @@ func (st *Stream) processEvent(lines []string) {
 	}
 
 	payload := strings.Join(data, "\n")
+	if strings.TrimSpace(payload) == "[DONE]" {
+		st.flushChatDeltas()
+		st.writeLines(lines)
+		return
+	}
 	node, err := decode([]byte(payload))
 	if err != nil {
 		st.fail("событие SSE не разобралось, передано как есть", err)
@@ -168,7 +175,11 @@ func (st *Stream) processEvent(lines []string) {
 		st.flushResponseDeltas()
 		st.unmaskEvent(obj)
 	default:
-		st.unmaskEvent(obj)
+		if choices, ok := obj["choices"].([]any); ok {
+			st.rewriteChatDeltas(obj, choices)
+		} else {
+			st.unmaskEvent(obj)
+		}
 	}
 
 	encoded, err := encode(obj)
